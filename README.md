@@ -1,35 +1,32 @@
 # Unggah otomatis Instagram @nyuratyuk
 
-Repo ini mengunggah carousel dan reel sesuai jadwal (jam WITA) tanpa perlu dibuka. **Isinya terkunci:** jadwal, caption, gambar, dan video disimpan terenkripsi di `vault/` (AES-256, kunci dari password). Repo dan GitHub Pages yang publik tidak menampilkan apa pun sebelum diunggah.
+Repo ini hanya berisi **mesin pengunggah**. Jadwal, caption, gambar, dan video disimpan dan dikelola di **Studio Nyurat Yuk → tab Sosmed**, yang hanya bisa dibuka setelah login admin. Repo ini tidak menyimpan dan tidak menampilkan konten apa pun.
 
-- **Lihat jadwal:** https://ardanayatraa.github.io/nyurat-social/jadwal.html, lalu masukkan password. Isinya daftar unggahan per bulan, status (akan datang / sudah tayang / terlewat), gambar kecil, dan caption.
-- **Actions → Publish** jalan dua kali per jam. Kalau ada post yang sudah waktunya, berkasnya dibuka ke alamat acak di GitHub Pages supaya Instagram bisa mengambilnya, lalu diunggah dan dicatat di `state/posted.json`. Post yang terlambat lebih dari 6 jam dilewati, tidak diunggah telat.
-- **Actions → Pages** memasang halaman publik (tanpa media) setiap kali `main` berubah.
-- Secret yang dipakai: `VAULT_PASSWORD` (password yang sama dengan halaman jadwal), `IG_ACCESS`, `IG_USER_ID`.
+- **Actions → Publish** jalan dua kali per jam. Setiap kali jalan, ia bertanya ke Studio posting mana yang sudah waktunya. Studio menjawab dengan tautan media bertanda tangan (berlaku 2 jam). Postingan diunggah ke Instagram, lalu hasilnya dilaporkan balik dan tampil di Studio.
+- Postingan yang terlambat lebih dari 6 jam ditandai *Dilewati* di Studio dan tidak diunggah telat. Klik **Coba lagi** atau ubah jamnya di Studio untuk menjadwalkan ulang.
+- Log Actions hanya mencatat jumlah dan jam posting, tanpa judul atau caption.
 
-Isi vault dibuat dari `marketing/` dengan `python _shared/schedule.py && VAULT_PASSWORD=… python _shared/build_autopost.py`. Berkas polosnya ada di `marketing/_autopost_plain/`, di luar repo ini. Jangan taruh berkas polos di sini.
+## Secret dan variabel
 
-## Status (15 Des 2026)
+- `STUDIO_TOKEN`: diambil dari Studio → Sosmed → **Token poster** → Salin.
+- `IG_ACCESS`: system-user token dari konfigurasi "Instagram API (unified login)". Token ini tidak kedaluwarsa.
+- `IG_USER_ID`: ID akun Instagram profesional.
+- Variabel `GRAPH_HOST` = `https://graph.facebook.com`.
+- Variabel `PUBLISH_ENABLED` = `true`. Selama variabel ini belum ada, jadwal hanya latihan dan tidak mengunggah apa pun.
+- Opsional, variabel `STUDIO_URL`. Bawaannya `https://studio.nyuratyuk.com`.
 
-Sudah aktif: secret `IG_ACCESS` (system-user token dari konfigurasi "Instagram API (unified login)", tidak kedaluwarsa), `IG_USER_ID`, variabel `GRAPH_HOST` = `https://graph.facebook.com`, `PUBLISH_ENABLED` = `true`. Workflow *Refresh Instagram token* dimatikan karena token ini tidak perlu diperpanjang. Cek token kapan saja: Actions → Check token.
+Cek token Instagram kapan saja lewat Actions → Check token.
 
-## Yang harus dilakukan pemilik akun (sekali saja)
+## Menambah atau mengubah konten
 
-1. **Akun Instagram profesional.** Di Instagram: Pengaturan → Jenis akun → ubah ke Kreator atau Bisnis (gratis).
-2. **Aplikasi Meta.** Di developers.facebook.com: buat aplikasi tipe Business, lalu tambahkan produk **Instagram → API setup with Instagram login**.
-   - Tambahkan akun @nyuratyuk.
-   - Buat token dengan izin `instagram_business_basic` dan `instagram_business_content_publish`.
-   - Tukar token itu menjadi token jangka panjang (60 hari).
-3. **Secret repo.** Di repo ini: Settings → Secrets and variables → Actions → New repository secret.
-   - `IG_ACCESS_TOKEN`: token jangka panjang dari langkah 2.
-   - `IG_USER_ID`: buka `https://graph.instagram.com/v23.0/me?fields=user_id,username&access_token=TOKEN` di browser sendiri, lalu salin `user_id`.
-   - Opsional, `GH_ADMIN_TOKEN`: fine-grained token GitHub khusus repo ini dengan izin "Secrets: Read and write". Tanpa ini, token Instagram harus diperpanjang manual sebelum 60 hari.
-4. **Pages.** Settings → Pages → Source: GitHub Actions.
-5. **Uji.** Actions → Publish → Run workflow, biarkan *dry run* tercentang. Hasilnya menampilkan post yang akan diunggah.
-6. **Nyalakan.** Settings → Secrets and variables → Actions → Variables → `PUBLISH_ENABLED` = `true`. Sebelum variabel ini ada, jadwal hanya latihan dan tidak mengunggah apa pun.
+Ada dua cara:
 
-Login Facebook (token dari halaman Facebook yang terhubung) juga bisa dipakai. Isi variabel `GRAPH_HOST` = `https://graph.facebook.com`; perpanjangan token otomatis hanya untuk login Instagram.
+1. **Sedikit perubahan** (caption, jam, tahan, coba lagi): langsung di Studio → Sosmed.
+2. **Konten baru dari folder marketing:**
+   1. Jalankan `python _shared/schedule.py && python _shared/build_autopost.py`.
+   2. Di Studio → Sosmed, klik **Impor folder** dan pilih `marketing/_autopost_plain`.
+   3. Hanya file yang berubah yang diunggah. Perubahan yang dibuat di Studio dan riwayat posting tetap dipertahankan.
 
 ## Kalau ada yang gagal
 
-Buka Actions → Publish → run yang merah. Pesannya menyebut post dan alasannya. Untuk mengulang satu post: Run workflow, hapus centang *dry run*, lalu isi `at` dengan nilai `at` post itu dari `schedule.json`.
+Studio → Sosmed → filter **Perlu dicek** menampilkan posting yang gagal beserta alasannya. Setelah masalahnya beres, klik **Coba lagi**: posting itu akan diunggah pada pengecekan berikutnya, maksimal 30 menit kemudian. Untuk mengunggah saat itu juga, buka Actions → Publish → Run workflow, hapus centang *dry run*, lalu isi `only` dengan nama folder posting itu.
