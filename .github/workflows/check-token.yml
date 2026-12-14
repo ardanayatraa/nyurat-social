@@ -1,0 +1,36 @@
+# Checks the Instagram token without posting anything: Actions → Check token → Run workflow.
+# It asks both Graph hosts for the account's username and says which one accepts the token.
+# Set the repository variable GRAPH_HOST to that host if it is not https://graph.instagram.com.
+name: Check token
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask both hosts
+        env:
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS || secrets.IG_ACCESS_TOKEN }}
+        run: |
+          node --input-type=module -e '
+          const { IG_USER_ID: id, IG_ACCESS_TOKEN: token } = process.env
+          if (!id || !token) { console.log("IG_USER_ID or the token secret is missing."); process.exit(1) }
+          let ok = false
+          for (const host of ["https://graph.instagram.com", "https://graph.facebook.com"]) {
+            const url = `${host}/v23.0/${id}?fields=username&access_token=${encodeURIComponent(token)}`
+            const data = await fetch(url).then((r) => r.json()).catch((e) => ({ error: { message: e.message } }))
+            if (data.username) {
+              ok = true; console.log(`OK   ${host} -> @${data.username}`)
+              const lim = await fetch(`${host}/v23.0/${id}/content_publishing_limit?fields=quota_usage,config&access_token=${encodeURIComponent(token)}`).then((r) => r.json())
+              console.log(`     publishing limit: ${JSON.stringify(lim.data?.[0] || lim.error?.message || lim)}`)
+            }
+            else console.log(`FAIL ${host} -> ${data.error?.message || JSON.stringify(data)}`)
+          }
+          process.exit(ok ? 0 : 1)
+          '

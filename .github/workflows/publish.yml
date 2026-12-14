@@ -1,0 +1,108 @@
+# Posts the Instagram schedule from the encrypted vault (vault/) by itself:
+# - twice an hour `prepare` opens the schedule; when a post is due, its files are opened into a random
+#   path on GitHub Pages for a few minutes, `post` publishes them, and state/posted.json is committed;
+# - by hand: Actions → Publish → Run workflow (dry run by default; untick it to post, and fill "at" to
+#   post one entry again after a failure; the "at" values are on the schedule page, jadwal.html).
+# Needs the secrets VAULT_PASSWORD, IG_ACCESS (or IG_ACCESS_TOKEN) and IG_USER_ID.
+# Times are WITA (+08:00). GitHub may start scheduled runs up to ~30 minutes late.
+name: Publish
+
+on:
+  schedule:
+    - cron: '5,35 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Only show what would be posted'
+        type: boolean
+        default: true
+      at:
+        description: 'Post only this entry (its "at" value), even if late'
+        type: string
+        default: ''
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      deploy: ${{ steps.prepare.outputs.deploy }}
+      token: ${{ steps.prepare.outputs.token }}
+      ids: ${{ steps.prepare.outputs.ids }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Find due posts
+        id: prepare
+        env:
+          VAULT_PASSWORD: ${{ secrets.VAULT_PASSWORD }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '0' }}
+          ONLY_AT: ${{ inputs.at }}
+          # Until the owner sets the repository variable PUBLISH_ENABLED=true, scheduled runs only rehearse.
+          ENABLED: ${{ vars.PUBLISH_ENABLED }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$ENABLED" != "true" ]; then export DRY_RUN=1; fi
+          node scripts/publish.mjs prepare
+      - name: Save skipped posts
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add state/posted.json
+          git diff --cached --quiet || (git commit -m "Skipped late posts: $(date -u +%FT%TZ)" && git push)
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.prepare.outputs.deploy == 'true'
+        with:
+          path: _site
+
+  deploy:
+    needs: prepare
+    if: needs.prepare.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/deploy-pages@v4
+
+  post:
+    needs: [prepare, deploy]
+    if: needs.prepare.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Publish
+        env:
+          VAULT_PASSWORD: ${{ secrets.VAULT_PASSWORD }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS || secrets.IG_ACCESS_TOKEN }}
+          GRAPH_HOST: ${{ vars.GRAPH_HOST }}
+          MEDIA_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+          DUE_TOKEN: ${{ needs.prepare.outputs.token }}
+          DUE_IDS: ${{ needs.prepare.outputs.ids }}
+        run: node scripts/publish.mjs post
+      - name: Save what was posted
+        if: always()
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add state/posted.json
+          git diff --cached --quiet || (git commit -m "Posted: $(date -u +%FT%TZ)" && git pull --rebase -q && git push)
