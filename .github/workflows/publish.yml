@@ -4,7 +4,8 @@
 # By hand: Actions → Publish → Run workflow (dry run by default; fill "only" with a folder name from
 # the Studio to post that one, e.g. after a failure).
 # Needs the secrets STUDIO_TOKEN (Studio → Sosmed → Token poster), IG_ACCESS (or IG_ACCESS_TOKEN)
-# and IG_USER_ID. GitHub may start scheduled runs up to ~30 minutes late.
+# and IG_USER_ID; optional variable IG_COLLABORATORS (e.g. ardanayatra). GitHub may start scheduled
+# runs up to ~30 minutes late.
 name: Publish
 
 on:
@@ -44,6 +45,8 @@ jobs:
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS || secrets.IG_ACCESS_TOKEN }}
           GRAPH_HOST: ${{ vars.GRAPH_HOST }}
+          # Usernames invited as collaborators on every post (comma separated, at most 3).
+          IG_COLLABORATORS: ${{ vars.IG_COLLABORATORS }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '0' }}
           ONLY: ${{ inputs.only }}
           # Until the owner sets the repository variable PUBLISH_ENABLED=true, scheduled runs only rehearse.
