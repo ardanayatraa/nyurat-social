@@ -12,6 +12,9 @@
 //   IG_USER_ID, IG_ACCESS_TOKEN   Instagram professional account and its long-lived token (secrets)
 //   GRAPH_HOST                    https://graph.instagram.com (default) or https://graph.facebook.com
 //   DRY_RUN=1                     only show how many posts are due; claims nothing
+//   IG_COLLABORATORS              Instagram usernames invited as collaborators on every post, comma
+//                                 separated, at most 3 (repository variable). They accept each invite
+//                                 in Instagram; if Instagram refuses the invite, the post goes out without it.
 //   ONLY                          post just this one (its folder name in the Studio), even if late
 const env = process.env
 const STUDIO = (env.STUDIO_URL || 'https://studio.nyuratyuk.com').replace(/\/$/, '')
@@ -19,6 +22,11 @@ const HOST = (env.GRAPH_HOST || 'https://graph.instagram.com').replace(/\/$/, ''
 const API = `${HOST}/v23.0`
 const DRY = env.DRY_RUN === '1' || env.DRY_RUN === 'true'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const COLLABORATORS = (env.IG_COLLABORATORS || '')
+  .split(',')
+  .map((name) => name.trim().replace(/^@/, ''))
+  .filter(Boolean)
+  .slice(0, 3)
 
 async function studio(path, init = {}) {
   const res = await fetch(`${STUDIO}${path}`, {
@@ -51,16 +59,32 @@ async function ready(id, minutes = 10) {
   throw new Error(`container ${id}: still processing after ${minutes} minutes`)
 }
 
+/**
+ * Creates the post's container with the collaborator invite; when Instagram refuses the invite
+ * (account not eligible, username not found …) the same container is made without it, so the post
+ * still goes out on time.
+ */
+async function container(params) {
+  if (COLLABORATORS.length) {
+    try {
+      return (await graph('POST', `${env.IG_USER_ID}/media`, { ...params, collaborators: JSON.stringify(COLLABORATORS) })).id
+    } catch (error) {
+      console.warn(`Collaborator invite refused, posting without it: ${error.message}`)
+    }
+  }
+  return (await graph('POST', `${env.IG_USER_ID}/media`, params)).id
+}
+
 async function publish(post) {
-  let container
+  let created
   if (post.kind === 'reel') {
     const params = { media_type: 'REELS', video_url: post.media[0], caption: post.caption, share_to_feed: 'true' }
     if (post.cover) params.cover_url = post.cover
-    container = (await graph('POST', `${env.IG_USER_ID}/media`, params)).id
-    await ready(container, 15)
+    created = await container(params)
+    await ready(created, 15)
   } else if (post.media.length === 1) {
-    container = (await graph('POST', `${env.IG_USER_ID}/media`, { image_url: post.media[0], caption: post.caption })).id
-    await ready(container, 3)
+    created = await container({ image_url: post.media[0], caption: post.caption })
+    await ready(created, 3)
   } else {
     const children = []
     for (const url of post.media) {
@@ -68,10 +92,11 @@ async function publish(post) {
       await ready(id, 3)
       children.push(id)
     }
-    container = (await graph('POST', `${env.IG_USER_ID}/media`, { media_type: 'CAROUSEL', children: children.join(','), caption: post.caption })).id
-    await ready(container, 3)
+    // Collaborators go on the carousel itself, not on its slides.
+    created = await container({ media_type: 'CAROUSEL', children: children.join(','), caption: post.caption })
+    await ready(created, 3)
   }
-  const { id } = await graph('POST', `${env.IG_USER_ID}/media_publish`, { creation_id: container })
+  const { id } = await graph('POST', `${env.IG_USER_ID}/media_publish`, { creation_id: created })
   const permalink = await graph('GET', id, { fields: 'permalink' }).then((d) => d.permalink).catch(() => undefined)
   return { id, permalink }
 }
